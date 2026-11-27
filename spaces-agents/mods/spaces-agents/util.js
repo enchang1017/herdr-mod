@@ -107,3 +107,16 @@ export function roleName(address, ts) {
   if (lead) return !term.name ? "lead" : /^lead([-_]|$)/.test(term.name) ? term.name : `lead · ${term.name}`;
   return term.labels?.team || term.name || null;
 }
+
+const cleanTitle = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
+
+export function liveTitle(raw, program, terminal) {
+  const live = cleanTitle(raw);
+  const path = /^[~/]|^[A-Za-z]:\\/.test((raw ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
+  const telling = live && live !== terminal && live !== program?.name && !path && !live.includes("@") && live.toLowerCase() !== program?.key;
+  return telling ? live : null;
+}
+
+export function givenTabName(tab, program) {
+  return tab.named && tab.name !== program?.name ? tab.name : null;
+}

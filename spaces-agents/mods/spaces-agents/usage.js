@@ -15,13 +15,29 @@ function parse(text) {
 
 const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
+const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : null);
+
+function detailOf(f, prev) {
+  if (!f) return null;
+  const cost = obj(f.cost);
+  return {
+    model: typeof f.model === "string" ? f.model : null,
+    cost: cost ? { usd: num(cost.usd), added: num(cost.added), removed: num(cost.removed) } : null,
+    activity: obj(f.activity),
+    prompt: typeof f.prompt === "string" ? f.prompt : prev?.prompt ?? null,
+    reply: typeof f.reply === "string" ? f.reply : prev?.reply ?? null,
+  };
+}
+
 export class UsageTracker {
   constructor() {
     this.texts = {};
     this.latest = null;
     this.contexts = {};
+    this.details = {};
     this.error = null;
     this.reading = null;
+    this.again = null;
   }
 
   async readOne(path) {
@@ -40,12 +56,17 @@ export class UsageTracker {
     if (!changed) return false;
     this.texts = texts;
     this.latest = parse(texts[paths[0]]);
-    this.contexts = Object.fromEntries(ids.map((id) => [id, num(parse(texts[`${usageDir()}/sessions/${id}.json`])?.context_window?.used_percentage)]));
+    const files = ids.map((id) => [id, parse(texts[`${usageDir()}/sessions/${id}.json`])]);
+    this.contexts = Object.fromEntries(files.map(([id, f]) => [id, num(f?.context_window?.used_percentage)]));
+    this.details = Object.fromEntries(files.map(([id, f]) => [id, detailOf(f, this.details[id])]));
     return true;
   }
 
   refresh(ids, cx) {
-    if (this.reading) return;
+    if (this.reading) {
+      this.again = ids;
+      return;
+    }
     this.reading = true;
     cx.spawn(async (cx) => {
       try {
@@ -55,26 +76,37 @@ export class UsageTracker {
         cx.notify();
       } finally {
         this.reading = false;
+        const next = this.again;
+        this.again = null;
+        if (next) this.refresh(next, cx);
       }
     });
   }
 
   watch(ids, cx) {
+    [usageDir(), `${usageDir()}/sessions`].forEach((dir) => this.watchOne(dir, ids, cx));
+  }
+
+  watchOne(dir, ids, cx) {
     cx.spawn(async (cx) => {
       try {
         for (;;) {
-          if (!(await fs.exists(usageDir()))) {
+          if (!(await fs.exists(dir))) {
             await cx.sleep(30000);
             continue;
           }
-          await watchFolder(usageDir());
+          await watchFolder(dir);
           this.refresh(ids(), cx);
         }
       } catch (e) {
-        this.error = `Watching ${usageDir()} stopped: ${e.message ?? e}`;
+        this.error = `Watching ${dir} stopped: ${e.message ?? e}`;
         cx.notify();
       }
     });
+  }
+
+  detail(sessionId) {
+    return sessionId ? this.details[sessionId] ?? null : null;
   }
 
   context(sessionId) {

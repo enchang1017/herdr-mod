@@ -1,10 +1,12 @@
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { agents, focused, nextCommand, notify, openOverlay, panes, playSound, props, run, setAgentOrder, setShared, spaces, terminals, theme, window, checking } from "herdr";
 import { GitTracker } from "./git.js";
 import { MachineList } from "./machines.js";
 import { ClaudeSessions } from "./claude.js";
 import { UsageTracker } from "./usage.js";
+import { AgentGit } from "./agent-git.js";
+import { publishAgents } from "./publish.js";
 import { PROVIDERS, ProviderQuota } from "./quota.js";
 import { QuotaView } from "./quota-view.js";
 import { Inbox } from "./inbox.js";
@@ -16,13 +18,15 @@ import { LostAgents } from "./lost-view.js";
 import { HealthCheck } from "./health.js";
 import { HerdrMonitor, monitorLine } from "./monitor.js";
 import { AgentMenu, isAgentMenu, openAgentMenu } from "./agent-menu.js";
-import { KEY, assignColors, roleName, isOpen, narrow, setOpen, showShells, soundsOn, urgent, where } from "./util.js";
+import { KEY, assignColors, roleName, isOpen, narrow, place, setOpen, showShells, soundsOn, urgent, where } from "./util.js";
 
 const TICK = 3000;
 const AWAY_TICKS = 5;
 const SETTLE_MS = 2000;
 const RPC_EVERY_MS = 2 * 60000;
 const AGY_EVERY_MS = 5 * 60000;
+const AGENT_GIT_MS = 10000;
+const AGENT_GIT_AWAY_TICKS = 6;
 
 const awake = () => window()?.active !== false;
 
@@ -36,6 +40,7 @@ export default class SpacesAgents extends View {
     this.machines = new MachineList();
     this.claude = new ClaudeSessions();
     this.usage = new UsageTracker();
+    this.agentGit = new AgentGit();
     this.providers = new ProviderQuota();
     this.quotaView = new QuotaView();
     this.inbox = new Inbox();
@@ -48,6 +53,9 @@ export default class SpacesAgents extends View {
     this.shown = new Set(spaces().map((s) => s.id));
     this.born = {};
     this.drag = { pressed: null, over: null };
+    this.unread = new Set();
+    this.scroll = ScrollHandle.new();
+    this.activeAt = -1;
     this.ticks = 0;
     this.monitor = new HerdrMonitor();
     if (checking()) return;
@@ -66,6 +74,11 @@ export default class SpacesAgents extends View {
     this.checkedAt = 0;
     cx.timer.every(30000, (cx) => { if (awake()) this.usage.refresh(this.claude.sessionIds(), cx); });
     cx.timer.every(15000, (cx) => { if (awake()) this.machines.refresh(cx); });
+    this.agentGitTicks = 0;
+    cx.timer.every(AGENT_GIT_MS, (cx) => {
+      this.agentGitTicks += 1;
+      if (awake() || this.agentGitTicks % AGENT_GIT_AWAY_TICKS === 1) this.refreshAgentGit(cx);
+    });
     cx.timer.every(RPC_EVERY_MS, (cx) => { if (awake()) { this.providers.refresh("codex", cx); this.providers.refresh("grok", cx); } });
     cx.timer.every(AGY_EVERY_MS, (cx) => { if (awake()) this.providers.refresh("agy", cx); });
     cx.timer.every(250, (cx) => this.checkNew(cx));
@@ -104,6 +117,10 @@ export default class SpacesAgents extends View {
     this.track(cx);
   }
 
+  refreshAgentGit(cx) {
+    this.agentGit.refresh(this.liveClaude().map(({ info }) => ({ sessionId: info.sessionId, cwd: info.cwd })), cx);
+  }
+
   liveClaude() {
     return panes().filter((p) => p.terminal && !p.terminal.includes("/"))
       .map((p) => ({ p, info: this.claude.info(p.terminal) }))
@@ -137,6 +154,9 @@ export default class SpacesAgents extends View {
     const native = new Set(agents().map((a) => a.address));
     const tabNow = focused()?.tab;
     const ps = panes();
+    const paneNow = focused()?.pane;
+    const unseen = done.filter((address) => !window().active || ps.find((p) => p.terminal === address)?.pane !== paneNow);
+    if (unseen.length) this.unread = new Set([...this.unread, ...unseen]);
     const away = done.filter((address) => !native.has(address)).map((address) => ps.find((p) => p.terminal === address))
       .filter((p) => p && (p.tab !== tabNow || !window().active));
     if (!away.length) return;
@@ -174,26 +194,35 @@ export default class SpacesAgents extends View {
     return rows.map((r) => {
       const tabs = (r.w.tabs ?? []).map((tab) => ({ tab, entries: entriesOf(tab, ps, native, this.deps()) }));
       const summary = urgent(tabs.flatMap(({ entries }) => entries.filter((e) => e.kind === "agent").map((e) => e.status)));
-      return { ...r, tabs, summary, open: isOpen(r.w.id, true), toggle: () => setOpen(r.w.id, !isOpen(r.w.id, true)) };
+      const dir = r.w.machine ? null : place(r.w, ps);
+      return { ...r, tabs, summary, dir, dirty: this.agentGit.repo(dir), open: isOpen(r.w.id, true), toggle: () => setOpen(r.w.id, !isOpen(r.w.id, true)) };
     });
   }
 
   deps() {
     const ts = terminals();
-    return { claude: this.claude, usage: this.usage, terminalName: (address) => roleName(address, ts) };
+    return { claude: this.claude, usage: this.usage, agentGit: this.agentGit, unread: this.unread, terminalName: (address) => roleName(address, ts) };
+  }
+
+  markSeen(ps) {
+    if (!this.unread.size) return;
+    const seen = window().active ? ps.find((p) => p.pane === focused()?.pane)?.terminal : null;
+    const live = new Set(ps.map((p) => p.terminal));
+    const kept = [...this.unread].filter((address) => address !== seen && live.has(address));
+    if (kept.length !== this.unread.size) this.unread = new Set(kept);
   }
 
   draw(collapsed, ctx) {
     return (r) => {
       if (collapsed) return [compactRow(r, ctx.t)];
       const head = spaceRow(r, ctx);
-      return r.open ? [head, ...tabTree(r.w, r.tabs, ctx)] : [head];
+      return r.open ? [head, ...tabTree(r.w, r.tabs, { ...ctx, spaceTop: r.dirty?.top ?? null })] : [head];
     };
   }
 
   header(t, collapsed) {
     const shells = showShells();
-    const problem = this.claude.error || this.claude.watchError || this.usage.error || this.providers.error || this.machines.error || this.inbox.error || this.accordion.error || this.registry.error || this.health.error;
+    const problem = this.claude.error || this.claude.watchError || this.usage.error || this.agentGit.error || this.providers.error || this.machines.error || this.inbox.error || this.accordion.error || this.registry.error || this.health.error;
     return h_flex().h(31).pl(16).pr(10).gap(2).items_center().text_size(11.5).text_color(t.dim)
       .when(collapsed, (el) => el.pl(0).pr(0).justify_center())
       .when(!collapsed, (el) => el.child(div().flex_1().child("Spaces & Agents")))
@@ -217,6 +246,14 @@ export default class SpacesAgents extends View {
       .child(svg("mods/workspace-chrome/layers.svg").size(14));
   }
 
+  reveal(active, at) {
+    this.activeAt = at;
+    if (active === this.revealed && at === this.revealedAt) return;
+    this.revealed = active;
+    this.revealedAt = at;
+    if (at >= 0) this.scroll.scroll_to_item(at);
+  }
+
   render(cx) {
     if (this.agentMenu) return this.agentMenu.render(cx);
     this.dirty = true;
@@ -226,16 +263,20 @@ export default class SpacesAgents extends View {
     const sp = spaces();
     const ps = panes();
     assignColors(sp);
+    this.markSeen(ps);
     const rows = this.withTabs(this.ordered(sp, ps), ps);
     const order = rows.flatMap((r) => r.tabs.flatMap(({ entries }) => entries.filter((e) => e.kind === "agent").map((e) => e.terminal)));
     this.hasAgents = order.length > 0;
+    publishAgents(rows.flatMap((r) => r.tabs.flatMap(({ entries }) => entries)));
     setAgentOrder(order);
     const ctx = { t, drag: this.drag, onMenu: (w) => this.menu(w), now: Date.now(), focusedPane: focused()?.pane, onAgentMenu: openAgentMenu };
-    const list = this.machines.grouped({ rows, draw: this.draw(collapsed, ctx), sp, shown: this.shown, t, collapsed });
+    const { items: list, activeAt } = this.machines.grouped({ rows, draw: this.draw(collapsed, ctx), sp, shown: this.shown, t, collapsed });
+    this.reveal(sp.find((p) => p.active)?.id, activeAt);
     const lost = collapsed ? [] : this.lost.section(this.registry.lost(new Set(this.claude.sessionIds())), t, ctx.now);
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
       .child(this.header(t, collapsed))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always")
+      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+        .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.drag.pressed = null; cx.notify(); })
         .children([...list, ...lost]))
       .when(!collapsed, (el) => el.child(this.quotaView.render({ usage: this.usage, providers: this.providers }, t, ctx.now, monitorLine(this.monitor, t))));

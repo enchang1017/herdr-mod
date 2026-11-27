@@ -14,16 +14,30 @@ row, or press a key, to jump straight to that agent.
 - Panel (`mod.open agent-radar`, a window 55% × 75%): change-radar's look (JetBrainsMono Nerd Font,
   `chrome` background, lucide icons copied into `icons/`). A 36px header: radar icon, "Agent radar",
   tinted chips `N need you` / `N done`, outlined `N working`, `N agents` on the right. Below, one card
-  per status (32px `surface` header: status icon, title in the status color, count). Each row: status
-  icon, program icon, bold name, program name dim, age, ghost `Go 1..9`; second line: outlined
-  `folder` space chip, tab chip, machine/pinned chips, terminal address dim. Selected row: 2px accent
+  per status (32px `surface` header: status icon, title in the status color, count). Each row: status icon, program icon, bold name, then `space › tab` (and machine, `pinned`) dim,
+  age, ghost `Go 1..9`. When spaces-agents publishes details for that terminal (shared
+  `spaces-agents.agents`), labelled fields follow, indented to the name, labels 70px wide in
+  `dim`, values as plain text with only numbers colored (no capsules):
+  - `Asked`: the last prompt you gave it (`muted`).
+  - `Doing` (label `working`) while working with a known tool call, `Waiting` (label and text
+    `blocked`) while blocked, else `Replied` (`Latest` while working) with the first line of
+    its last reply. Markdown links, bold and code marks are stripped; one line, truncated.
+  - a 1px `border` divider between the conversation and the facts.
+  - `Git`: branch icon, branch, `+a` (`ansi2`) `−r` (`ansi1`) `?n` `↑n unpushed` `↓n`, or
+    `clean`; then `made <branches>` (`ansi5`, up to 3, then `+N`); then one line per worktree it
+    touched: folder icon, name, branch dim, `<n> changed` in `working`.
+  - `Session`: model · cost · `ctx <n>%` (`working` from 85%) · `wrote +a −r` · `CI running` /
+    `CI failed` from shared `change-radar.ship`, joined by `·`.
+  Without details, the old second line stays: outlined `folder` space chip, tab chip,
+  machine/pinned chips, terminal address dim. Selected row: 2px accent
   left border, `selected` background. Footer legend: status icons + labels, key hints.
 
 **How it behaves:** clicking a row runs `pane.focus {pane}` (switches space and tab), or
 `terminal.peek` for a sub-agent with no pane; the panel window then closes. Panel keys: ↑↓/j k,
 Enter, 1–9, Esc. The focused agent never shows in the drawer.
 
-**Built from:** one mod, `props.float` selects the drawer; otherwise it's the panel. `agents()`,
+**Built from:** one mod, `props.float` selects the drawer; otherwise it's the panel. `details.js` renders the detail lines from shared `spaces-agents.agents`
+(written by the `spaces-agents` mod; without it the rows look as before). `agents()`,
 `terminals()` (sub-agents via `parent`), `spaces()` (tab `changed_at` for age), `setAgentOrder`,
 `nextCommand` (`jump`: focus the most urgent waiting agent).
 Keys: `cmd-shift-a` → `mod.open:agent-radar`, `cmd-shift-u` → `agent-radar.jump`.

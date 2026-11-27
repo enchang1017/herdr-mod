@@ -1,0 +1,4 @@
+[inputs | fromjson? | select((.type == "user" or .type == "assistant") and .isMeta != true and .isSidechain != true) | {type, c: .message.content}] as $m
+| ([$m[] | select(.type == "user") | (if (.c | type) == "string" then .c else ([.c[]? | select(.type == "text") | .text] | join(" ")) end) | gsub("^\\s+|\\s+$"; "") | select(length > 0 and (startswith("<") | not) and (startswith("[Request interrupted") | not))] | last) as $p
+| ([$m[] | select(.type == "assistant") | .c[]? | select(.type == "text") | .text | gsub("^\\s+|\\s+$"; "") | select(length > 0)] | last) as $r
+| {prompt: (if $p then ($p | gsub("\\s+"; " ") | .[0:200]) else null end), reply: (if $r then ($r | split("\n") | map(gsub("^[#>*\\s-]+"; "") | select(length > 0)) | first // null | if . then .[0:200] else null end) else null end)}

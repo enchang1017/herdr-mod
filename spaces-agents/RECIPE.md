@@ -1,8 +1,9 @@
 # spaces-agents
 
 One sidebar instead of Herdr's separate Spaces and Agents lists: each machine,
-its spaces, each space's tabs, and the agents in them with their status,
-context use, CI state and age, then your Claude, Codex, Antigravity and Grok
+its spaces, and the agents in them with their status, model, cost, git
+state, the branches and worktrees each one made, context use, CI state, age
+and what they are doing now, then your Claude, Codex, Antigravity and Grok
 quota at the bottom. Claude
 sessions whose tab was closed stay listed under "Lost agents" so you can
 revive them, a whole team at a time, or reopen the last closed tab with
@@ -14,7 +15,7 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
 
 ## What you see
 
-- Left sidebar, 268px on the `chrome` background: the shipped
+- Left sidebar, 308px on the `chrome` background: the shipped
   `workspace-chrome` header (46px), this mod, the `workspace-chrome` footer
   (69px). To the right: `tabs` (42px), the active tab's panes (each with a 30px
   `pane` header, radius 10, gap 8), a hidden 368px `files` / `changes` panel,
@@ -29,23 +30,49 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
   connected, `+` (new space there), a 6px dot (`ansi2` connected, `dim`
   otherwise) and a fold chevron. A machine that was replaced shows
   `rebuilt · Connect`. An empty machine shows `New space there`; one still
-  loading shows `Loading…`.
-- Space rows (30px): an 18px letter badge in the space's color (from shared
+  loading shows `Loading…`. A machine whose agents stop when you log out shows
+  a `⚠` in `blocked` color; clicking it opens the `machine-add` dialog.
+- Space rows (38px, 8px above each): a 24px badge (radius 7) in the space's color holding the name's
+  first letter, or its leading emoji, then the name in 14px semibold (from shared
   `space.colors`, the same one the Picker uses; palette `#22a99a`, `#e3814f`,
   `#5b8def`, `#8b7cf6`, `#3fae6a`, `#d9649a`), the name, then
   `<repo> · <branch>` (repo hidden when it equals the name, branch hidden for
-  `main` / `master` or when it equals the name), `↑n` in `ansi2`, `↓n` in
-  `ansi1`, and a fold chevron. A git worktree of a repo that already has a
-  space sits under it (28px, `├─` / `└─`, branch icon instead of the badge).
+  `main` / `master` or when it equals the name, with or without the leading
+  emoji), `↑n` in `ansi2`, `↓n` in
+  `ansi1`, the uncommitted state of the repo when an agent in the sidebar
+  works in it (`+a −r`, `?n`, and `↑n` for unpushed commits when the branch
+  has no upstream), and a fold chevron. The repo and branch label truncates
+  first so the counts and chevron stay visible. A git worktree of a repo that already has a
+  space sits under it (32px, `├─` / `└─`, branch icon instead of the badge).
   Folded, a 7px dot shows the most urgent agent status.
-- Tab rows (24px): chevron, the tab name (`Tab 2` for numeric names). Folded,
-  the agent count and a status dot.
-- Agent rows (42px): `├` / `└`, the program icon, the agent's name; second line:
-  a status chip, `ctx <n>%` (turns `working` color at 85% and up), a CI chip
-  when change-radar tracks a branch for that session, and the time since the
-  status last changed (`<1m`, `12m`, `3h`, `2d`). The focused pane's row has the
-  `selected` background. Plain programs and shells are 24px rows with no
-  second line.
+- Terminals sit directly under their space, tab after tab, with no tab rows.
+  A tab with nothing to show (an empty tab, or only shells while shells are
+  hidden) keeps a 24px tab row: the tab name (`Tab 2` for numeric names).
+- Agent rows (radius 10, 10px indent, 2px apart): 38px with one line, 54px
+  when the second has something. First line: a 26px icon tile (radius 8;
+  `hover` fill when idle, a 14% tint of the status color otherwise) holding
+  the 15px program icon and, at its bottom-right corner, a 13px status badge
+  on `chrome`; the agent's name in 13.5px (`muted` when idle, `foreground`
+  and medium weight otherwise); the model's first word (`opus`) and the time
+  since the status last changed (`<1m`, `12m`, `3h`, `2d`), both `dim`.
+  Status badge: working is a turning `◐◓◑◒` in `working` color (140ms
+  frames), waiting a `●` / `○` blink in `blocked` color (650ms), done a `●`
+  in `done` color, idle none. Second line (11.5px, indented to the name),
+  git only: a branch icon with the number of branches the session made that
+  still exist, a `folder-git-2` icon with the number of worktrees it made or
+  worked in (both in `working` color when one of those worktrees has
+  uncommitted changes, `dim` otherwise), and the git state of the agent's
+  repo when it is not the space's repo (uncommitted lines against `HEAD`,
+  `+24` in `ansi2`, `−13` in `ansi1`, `?<n>` untracked files in `dim`,
+  `↑<n>` unpushed commits in `ansi2` against the upstream or
+  `origin/HEAD`). The tooltip adds `on <branch> — +a −r uncommitted, n
+  untracked, n unpushed` (or `, clean`), `branches it made: …`,
+  `worktree <name> (<branch>, n changed)` and `session wrote +a −r`. Cost,
+  context, activity, the last prompt and reply, waiting reasons and CI live
+  in agent-radar's panel (`cmd-shift-a`), fed by shared
+  `spaces-agents.agents`. The focused pane's row has the `selected`
+  background. Plain programs and shells are 30px rows, their icon centered
+  in a 26px column.
 - `Lost agents · <n>` (folded by default): `Revive all` and a chevron; open,
   one group per tab (`<space> · <tab>`, `Revive tab`), and per agent: Claude
   icon, name, how long ago it was seen, `lead` / `teammate` / machine / folder,
@@ -63,11 +90,13 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
 
 ## How it behaves
 
-- Status chips, in the theme's status color on a 15% tint of it:
-  - working: `working` (amber).
-  - blocked: `waiting`; the hover tooltip adds what it waits for.
-  - done: `done`.
-  - idle: `idle` (grey).
+- Status, shown by the agent row's icon tile, badge and tooltip:
+  - working: turning badge.
+  - blocked: blinking badge; the second line says what it waits for.
+  - done: solid badge. A Claude session that finished its turn while its pane was
+    not focused (or the window was in the background) shows `done` instead
+    of `idle` until you focus that pane.
+  - idle: nothing, name dimmed.
   - Status comes from Herdr's agent list first; for Claude it falls back to
     `~/.claude/sessions/<pid>.json` (`busy` -> working, `idle`, `waiting` ->
     blocked). Folded rows show the most urgent one: blocked over done over
@@ -79,18 +108,21 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
 - Click a space row to select it, a tab to select it, an agent or program to
   focus its pane. Drag a space onto another of the same machine to reorder; a
   2px `accent` line shows where it lands. Right-click a space for Herdr's space
-  menu. Chevrons fold spaces and tabs (tabs with agents start open); clicking a
-  machine header folds it. New spaces appear once their git info is in, or
-  after 1.5s.
+  menu. Chevrons fold spaces; clicking a machine header folds it. The active
+  space is scrolled into view when it changes and when the list resizes. New
+  spaces appear once their git info is in, or after 1.5s.
 - Right-click an agent that has a Claude session: a 220px popup with
   `Session changes` (Enter or click, Esc closes) opens change-radar's session
   tab for it, in the open change-radar window or a new one.
 - CI chip: a spinner and `CI` (`CI 2` for two branches) in `working` color
   while CI runs, `✕ CI` in `ansi1` when it failed; click opens change-radar's
   Ship tab for that session.
-- Agent names: a team lead shows as `lead` (or `lead · <name>`), a teammate by
-  its `team` label, otherwise the terminal name, a renamed Claude session name,
-  or the folder name. A trailing `-<key>-<n>` matching a ticket key in the tab
+- Agent names: a tab you named (unless it is just the program's name) wins,
+  then the terminal's live title (leading symbols and `[ ! ]` / `[ . ]`
+  stripped; ignored when it is a path, contains `@`, or repeats the terminal
+  or program name). Otherwise a team lead shows as `lead` (or
+  `lead · <name>`), a teammate by its `team` label, then the terminal name, a
+  renamed Claude session name, or the folder name. A trailing `-<key>-<n>` matching a ticket key in the tab
   name is cut off.
 - Lost agents: every Claude session seen in a local pane is recorded. One
   whose process is gone and whose transcript still exists is lost. `Revive`
@@ -126,7 +158,7 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
 - Layout `layouts/spaces-agents.json` (cloned from `main` 0.1.12): `root` row
   (background `canvas`, terminal padding 14/12, 1px `border` dividers, no
   titlebar, traffic lights at 12,16):
-  - `sidebar` column, 268px (min 44, max 480, not resizable, `chrome`):
+  - `sidebar` column, 308px (min 44, max 480, not resizable, `chrome`):
     `brand` block `workspace-chrome` 46px (window drag), `sidebar-lists`
     column with `spaces` block `spaces-agents` (weight 1, min 90),
     `sidebar-footer` block `workspace-chrome` with `props: {footer: true}`
@@ -137,14 +169,45 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
     `lone`) and `panel` column 368px (min 280, max 900, hidden) holding a
     `stack` of `files` and `changes`; `status` block `workspace-status` 28px.
 - `keys.json`: `global` `cmd-alt-t` -> `spaces-agents.reopen-tab`.
+- `mods/spaces-agents/icons/folder-git-2.svg` (Lucide, ISC, `LICENSE` next to
+  it).
 - `mods/spaces-agents/` (`mod.json`: `place: none`, title `Spaces & Agents`,
-  cloned from `spaces` 0.1.12). No props in the sidebar; `props.agentMenu`
+  cloned from `spaces` 0.1.18). No props in the sidebar; `props.agentMenu`
   (with `sessionId`, `label`) makes the same mod render the agent popup.
   - `main.js`: timers 250ms new spaces and git, 3s tick (foreground query every
     tick while the window is active, every 15s otherwise), 15s machines, 30s
-    quota and age repaint, 2 min Codex and Grok quota, 5 min Antigravity; commands `accordion` and `reopen-tab`.
-  - `tree.js`, `rows.js`: tab tree, agent rows, chips, space rows, drag,
-    compact rail. `ship-chip.js`: CI chip from shared `change-radar.ship`
+    quota and age repaint, 2 min Codex and Grok quota, 5 min Antigravity;
+    commands `accordion` and `reopen-tab`. Keeps the unread-`done` set
+    (terminal addresses) in memory and keeps the active space in view with a
+    `ScrollHandle`.
+  - `tree.js`, `rows.js`: terminal list, agent rows, chips, space rows, drag,
+    compact rail. `agent-row.js`: agent rows (icon tile, status badge,
+    tooltip). `activity.js`: model and activity text. `talk.jq`: the prompt and reply
+    filter. `publish.js`: writes
+    shared `spaces-agents.agents` (`{[terminal]: {sessionId, model, cost,
+    wrote, ctx, activity, prompt, reply, waiting, git: {branch, added,
+    removed, untracked, unpushed, behind, branches, worktrees: [{name,
+    branch, dirty}]}}}`) whenever it changes, for agent-radar.
+  - `agent-git.js`, `agent-git-view.js`: every 10s while the window is
+    active (every 60s otherwise), per agent folder one `sh` run of `git
+    rev-parse --show-toplevel`, `git status --porcelain=v2
+    --branch`, `git diff HEAD --numstat`, `git rev-list --count
+    origin/HEAD..HEAD` (no upstream only), `git for-each-ref refs/heads`,
+    `git worktree list --porcelain` and `git -C <worktree> status
+    --porcelain` per extra worktree. Per session, finds
+    `~/.claude/projects/*/<id>.jsonl` and greps the bytes added since the
+    last scan (the whole file once, about 1s for 15 MB) for `checkout -b`,
+    `switch -c`, `worktree add … -b <branch>` (branches it made) and `cd`,
+    `-C`, `worktree add` targets (folders it went to). A worktree counts
+    for a session when its folder name is one of those targets or its
+    branch is one the session made; the main worktree and the agent's own
+    folder never count, nor do `main` / `master`. The same scan pipes the new bytes
+    through `jq -Rnc -f talk.jq` for the last prompt (user text that is not
+    a command, reminder or interruption) and the first line of the last
+    reply; a scan that finds none keeps the previous ones. These win over
+    the statusline tee's `prompt` / `reply`, so every session has them
+    without waiting for its next message. A space matches the repo
+    whose top level contains the space's folder. `ship-chip.js`: CI chip from shared `change-radar.ship`
     (`{[sessionId]: {state, count}}`). `agent-menu.js`: the popup.
   - `claude.js`: `hc get <terminal> --json` (cached 60s) to find a `claude*`
     foreground process, then `~/.claude/sessions/<pid>.json`, watched.
@@ -164,7 +227,11 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
     `<app home>/data/spaces-agents/upstream/`, `upstream.json`.
   - `machines.js` (`hc machine ls|rm|add`, fold and reconnect state in
     `localStorage`), `git.js` (`git status --porcelain=v2 --branch`,
-    `rev-parse`, watches local repos), `usage.js` (Claude), `quota.js`
+    `rev-parse`, up to 6 repos at once, watches local repos and stops
+    watching ones no space uses), `usage.js` (Claude quota and per-session
+    context, model, cost and activity; watches `herdr-usage/` and
+    `herdr-usage/sessions/`, and rereads once more when a change lands
+    mid-read), `quota.js`
     (`quota-rpc.py codex|grok` JSON-RPC over stdio: `codex app-server`
     `account/rateLimits/read`, `grok agent stdio` `_x.ai/billing`; `agy -p
     /usage`), `quota-view.js`, `inbox.js`, `accordion.js`
@@ -185,14 +252,24 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
   `claude`, `find`, `shasum`, `rsync`, `kill`; the statusline tee uses `jq`.
 - `statusline/statusline-herdr-tee.sh` (optional, see `INSTALL.md`): Claude
   Code's statusline command; writes `~/.claude/herdr-usage/latest.json`
-  (`rate_limits`) and `sessions/<id>.json` (`context_window`, model), then
-  runs the command in `next-statusline` if present.
+  (`rate_limits`) and `sessions/<id>.json` (`context_window`, `model`,
+  `cost` `{usd, added, removed}` from the payload's `cost`, and `activity`
+  `{tool, target}`: the last content block of the last 80 transcript lines
+  when it is a `tool_use`, its file path, command, pattern, description,
+  URL or query cut to 120 characters, else `null`; `prompt`: the last user
+  text in the last 200 transcript lines that is not a command, reminder or
+  interruption, spaces collapsed, cut to 200; `reply`: the first non-empty
+  line of the last assistant text there, markdown marks stripped, cut to
+  200), then runs the command in `next-statusline` if present. `usage.js`
+  keeps the previous prompt and reply while a session's newest ones fall
+  outside those 200 lines.
 
 ## Watch out
 
 - Reads outside its folder: `~/.claude/sessions/`, `~/.claude/herdr-usage/`,
-  and checks transcripts exist under `~/.claude/projects/` (never reads
-  them). Writes `<app home>/data/spaces-agents/` and deletes the files in
+  and checks transcripts exist under `~/.claude/projects/`; it greps live
+  agents' transcripts for git commands, and the statusline tee reads the
+  last 80 lines of the current one. Writes `<app home>/data/spaces-agents/` and deletes the files in
   `<app home>/inbox/` it showed.
 - Runs programs: every `claude` revive resumes a full session (cost and
   quota); the health toast's fix starts Claude with edit instructions in the
@@ -213,14 +290,31 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
   like `ABC-123` in tab names.
 - The accordion resizes panes in the focused tab whenever focus moves; turn it
   off when arranging panes by hand. It skips zoomed tabs and remote tabs.
-- Quota and `ctx %` need the statusline tee (and `jq`) installed in Claude
-  Code's `statusLine`.
+- Git state is per folder: agents sharing a folder show the same `+/−`,
+  `?n` and `↑n`, since git cannot tell who changed what. Only the branch
+  and worktree counts are per agent, and they come from commands found in
+  the transcript, so a branch made another way (an IDE, a script the agent
+  ran) is missed, and one named in a prompt the agent was given counts.
+  Agents on remote machines get no git state.
+- Quota, `ctx %`, model, cost and the activity line need the
+  statusline tee (and `jq`) installed in Claude Code's `statusLine`. They
+  only change when Claude Code reruns its statusline, which happens on new
+  messages: an idle session keeps its last values, a session last written
+  by an older tee has no cost or activity until its next message, and the
+  activity line shows the tool call before the one that is running. Cost is
+  Claude Code's own estimate, also on subscription plans.
 
 ## Done when
 
 - A Claude agent in a tab shows under its space with `working` while it runs
   and `idle` after, and `ctx <n>%` once the statusline tee wrote its session
-  file; finishing in a background tab gives a `Finished its turn` toast.
+  file; finishing in a background tab gives a `Finished its turn` toast and
+  a `done` chip until you focus that pane.
+- After a few tool calls the row shows `opus` and its badge turns while it
+  works. Editing a file shows `+a −r` on the space row within 10s;
+  committing and pushing hides it. `cmd-shift-a` lists the same agent with
+  its last prompt, cost and git chips. `git checkout -b x` in the agent
+  adds one to its branch count.
 - Closing a tab with a Claude agent lists it under `Lost agents` within 15s;
   `cmd-alt-t` brings it back in a tab of the same name, and `Revive tab` on a
   lead with teammates restores the stacked column.

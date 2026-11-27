@@ -1,6 +1,6 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { hc, machines, run } from "herdr";
+import { hc, machines, openOverlay, run } from "herdr";
 import { RAIL_CELL, railCell } from "./util.js";
 
 const REBUILT = /^a different core answers there \("[^"]+"\)$/;
@@ -32,13 +32,24 @@ function addArgs(machine, name) {
   ];
 }
 
+function drawn(lead, rows, draw) {
+  return rows.reduce((acc, r) => {
+    const active = acc.active < 0 && r.w.active ? acc.items.length : acc.active;
+    return { items: [...acc.items, ...draw(r)], active };
+  }, { items: lead, active: -1 });
+}
+
+const withActive = ({ items, active }, offset) => ({ items, activeAt: active < 0 ? -1 : offset + active });
+
 export class MachineList {
   constructor() {
     this.list = [];
     this.error = null;
     const stored = readJson("machines.reconnecting", {});
-    this.reconnecting = Object.fromEntries(Object.entries(stored).map(([k, v]) => [k, { ...v, busy: false }]));
-    this.folded = new Set(readJson("machines.folded", []));
+    const valid = typeof stored === "object" && !Array.isArray(stored) ? stored : {};
+    this.reconnecting = Object.fromEntries(Object.entries(valid).map(([k, v]) => [k, { ...v, busy: false }]));
+    const folded = readJson("machines.folded", []);
+    this.folded = new Set(Array.isArray(folded) ? folded : []);
   }
 
   save() {
@@ -130,6 +141,9 @@ export class MachineList {
       .when(collapsed, (el) => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(m ? `${m} · ${v.connected ? "connected" : (v.machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
       .cursor_pointer().hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { this.toggle(m); cx.notify(); })
+      .when(v.machine?.keeps_running_after_logout === false, (el) => el.child(div().id(`machine-logout-${m}`)
+        .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
+        .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
       .when(!collapsed, (el) => el.child(icon))
       .when(collapsed, (el) => el.child(div().relative().flex_none().child(icon).when(Boolean(m), (el) => el.child(badge))))
       .when(!collapsed, (el) => el.child(div().flex_1().truncate().child(m ?? "This computer"))
@@ -155,18 +169,25 @@ export class MachineList {
     return h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, (el) => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
   }
 
-  grouped({ rows, draw, sp, shown, t, collapsed }) {
+  section(m, rows, { draw, sp, shown, t, collapsed }) {
+    const mine = rows.filter((r) => (r.w.machine ?? null) === m);
+    const v = this.view(m);
+    const cell = collapsed ? railCell : (el) => el;
+    const head = cell(this.header(m, v, t, collapsed));
+    if ((!collapsed && v.rebuilt) || v.folded) return { items: [head], active: -1 };
+    if (!mine.length) return { items: [head, this.loading(m, sp, shown) ? this.loadingRow(m, t, collapsed) : cell(this.empty(m, t, collapsed))], active: -1 };
+    return drawn([head], mine, draw);
+  }
+
+  grouped(opts) {
+    const { rows, sp, shown, t, collapsed } = opts;
     const remote = this.remote(rows);
-    if (!remote.length) return this.loading(null, sp, shown) && !rows.length ? [this.loadingRow(null, t, collapsed)] : rows.flatMap(draw);
-    return [null, ...remote].flatMap((m) => {
-      const mine = rows.filter((r) => (r.w.machine ?? null) === m);
-      const v = this.view(m);
-      const cell = collapsed ? railCell : (el) => el;
-      const head = cell(this.header(m, v, t, collapsed));
-      if (!collapsed && v.rebuilt) return [head];
-      if (v.folded) return [head];
-      if (mine.length) return [head, ...mine.flatMap(draw)];
-      return [head, this.loading(m, sp, shown) ? this.loadingRow(m, t, collapsed) : cell(this.empty(m, t, collapsed))];
-    });
+    if (!remote.length) {
+      return this.loading(null, sp, shown) && !rows.length ? { items: [this.loadingRow(null, t, collapsed)], activeAt: -1 } : withActive(drawn([], rows, opts.draw), 0);
+    }
+    return [null, ...remote].map((m) => this.section(m, rows, opts)).reduce((acc, part) => ({
+      items: [...acc.items, ...part.items],
+      activeAt: acc.activeAt >= 0 || part.active < 0 ? acc.activeAt : acc.items.length + part.active,
+    }), { items: [], activeAt: -1 });
   }
 }

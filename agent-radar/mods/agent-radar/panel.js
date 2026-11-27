@@ -2,9 +2,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { SECTIONS, counts } from "./model.js";
 
-const MAX_LIST_H = 620;
+const MAX_LIST_H = 760;
 import { ICONS, icon, button, chip, pill, card, cardHeader, monoFont } from "./kit.js";
 import { STATUS, programIcon, statusIcon, ago, hint } from "./ui.js";
+import { detailBlock } from "./details.js";
 
 function nameLine(t, view, item, index, now) {
   const key = index < 9 ? ` ${index + 1}` : "";
@@ -12,9 +13,14 @@ function nameLine(t, view, item, index, now) {
     .child(div().w(16).flex_none().flex().items_center().justify_center().child(statusIcon(t, item.status)))
     .child(programIcon(item.program, 17, t.foreground))
     .child(div().flex_shrink(1).min_w(0).truncate().font_bold().text_size(14).child(item.name))
-    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(item.program?.name ?? ""))
-    .when(Boolean(item.since), (e) => e.child(pill(t, ICONS.clock, ago(item, now), t.foreground)))
+    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(placeText(item)))
+    .when(Boolean(item.since), (e) => e.child(div().flex_none().text_size(12).text_color(t.muted).child(ago(item, now))))
     .child(button(`go-${item.address}`, `Go${key}`, t, (_e, cx) => view.open(item, cx), { small: true, ghost: true, tooltip: "Switch to this agent" }));
+}
+
+function placeText(item) {
+  const parts = item.where.split(" · ").filter(Boolean);
+  return [...parts, item.machine, item.pinned ? "pinned" : null].filter(Boolean).join(" › ");
 }
 
 function placeLine(t, item) {
@@ -30,13 +36,15 @@ function placeLine(t, item) {
 
 function agentRow(t, view, item, index, now) {
   const selected = index === view.selected;
-  return v_flex().id(`row-${item.address}`).px(12).py(10).gap(7).cursor_pointer()
+  const details = detailBlock(t, item);
+  return v_flex().id(`row-${item.address}`).px(12).py(12).gap(10).cursor_pointer()
     .border_l(2).border_color(selected ? t.accent : t.background)
     .when(selected, (e) => e.bg(t.selected)).hover((s) => s.bg(t.hover))
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => view.open(item, cx))
     .child(nameLine(t, view, item, index, now))
-    .child(placeLine(t, item));
+    .when(Boolean(details), (e) => e.child(details))
+    .when(!details, (e) => e.child(placeLine(t, item)));
 }
 
 function sectionCard(t, view, items, section, now) {

@@ -2,10 +2,16 @@ import { exec, machines, watchFolder, window } from "herdr";
 import { base, where } from "./util.js";
 
 const FALLBACK = 60000;
-const MAX_KEYS = 100;
+const AT_ONCE = 6;
 const STATUS_ARGS = ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v2", "--branch"];
 
 const placeOf = (key) => JSON.parse(key);
+
+const repoName = (common) => {
+  if (common.endsWith("/.git")) return base(common.slice(0, -5));
+  const own = base(common);
+  return own === ".bare" ? base(common.slice(0, -own.length - 1)) : own.replace(/\.git$/, "");
+};
 
 function parseStatus(stdout, info) {
   return stdout.split("\n").reduce((acc, line) => {
@@ -25,7 +31,7 @@ export class GitTracker {
     this.busy = {};
     this.ready = {};
     this.at = {};
-    this.watching = new Set();
+    this.watching = new Map();
     this.refreshing = false;
   }
 
@@ -48,10 +54,14 @@ export class GitTracker {
   }
 
   prune(keys) {
-    if (Object.keys(this.git).length <= MAX_KEYS) return;
     const keep = (map) => Object.fromEntries(Object.entries(map).filter(([k]) => keys.has(k)));
     this.git = keep(this.git);
     this.checked = keep(this.checked);
+    this.unsure = new Set([...this.unsure].filter((k) => keys.has(k)));
+    const repos = new Set(Object.values(this.git).filter(Boolean).map((g) => g.repo));
+    const used = ([repo]) => repos.has(JSON.stringify([null, repo]));
+    [...this.watching].filter((w) => !used(w)).forEach(([, pending]) => pending.cancel());
+    this.watching = new Map([...this.watching].filter(used));
   }
 
   finished(sp, ps, at, keys) {
@@ -92,10 +102,11 @@ export class GitTracker {
       while (this.pending.size) {
         const batch = [...this.pending];
         this.pending = new Set();
-        for (const key of batch) await this.check(key, cx);
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(AT_ONCE, batch.length) }, async () => {
+          while (next < batch.length) await this.check(batch[next++], cx);
+        }));
       }
-      const used = new Set(Object.values(this.git).filter(Boolean).map((g) => JSON.parse(g.repo)).filter(([on]) => !on).map(([, repo]) => repo));
-      this.watching = new Set([...this.watching].filter((repo) => used.has(repo)));
       this.refreshing = false;
       cx.notify();
     });
@@ -112,14 +123,16 @@ export class GitTracker {
     try {
       const r = await exec("git", STATUS_ARGS, { cwd, on });
       if (r.code !== 0) {
-        if (!/not a git repository/i.test(r.stderr)) this.unsure = new Set([...this.unsure, key]);
-        this.remember(key, null);
+        if (!/not a git repository/i.test(r.stderr)) {
+          this.unsure = new Set([...this.unsure, key]);
+          if (!(key in this.git)) this.remember(key, null);
+        } else this.remember(key, null);
         return;
       }
       const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on });
       const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, on });
       const repo = common.stdout.trim();
-      const name = repo.endsWith("/.git") ? base(repo.slice(0, -5)) : base(repo).replace(/\.git$/, "");
+      const name = repoName(repo);
       const start = { name, branch: null, ahead: 0, behind: 0, repo: JSON.stringify([on, repo]), linked: repo !== `${top.stdout.trim()}/.git` };
       this.remember(key, parseStatus(r.stdout, start));
       if (!on) this.watch(repo, cx);
@@ -131,17 +144,25 @@ export class GitTracker {
 
   watch(repo, cx) {
     if (this.watching.has(repo)) return;
-    this.watching = new Set([...this.watching, repo]);
+    const pending = watchFolder(repo);
+    this.watching = new Map([...this.watching, [repo, pending]]);
     cx.spawn(async (cx) => {
+      let current = pending;
       try {
-        while (this.watching.has(repo)) {
-          await watchFolder(repo);
+        for (;;) {
+          await current;
+          if (this.watching.get(repo) !== current) return;
           const mine = JSON.stringify([null, repo]);
-          if (this.watching.has(repo)) this.refresh(Object.keys(this.git).filter((k) => this.git[k]?.repo === mine), cx);
+          const keys = Object.keys(this.git).filter((k) => this.git[k]?.repo === mine);
+          if (!keys.length) break;
+          this.refresh(keys, cx);
+          current = watchFolder(repo);
+          this.watching = new Map([...this.watching, [repo, current]]);
         }
-      } catch {
-        this.watching = new Set([...this.watching].filter((r) => r !== repo));
+      } catch (e) {
+        console.log(`spaces-agents: watch ${repo} stopped: ${e?.message ?? e}`);
       }
+      if (this.watching.get(repo) === current) this.watching = new Map([...this.watching].filter(([r]) => r !== repo));
     });
   }
 }

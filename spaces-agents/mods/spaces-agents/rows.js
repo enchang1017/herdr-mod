@@ -1,17 +1,26 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { run, shared, spaces } from "herdr";
+import { spaceDirty } from "./agent-git-view.js";
 import { MARK, RAIL_CELL, glyph, railCell, tone } from "./util.js";
 
-const rowHeight = (tree) => (tree ? 28 : 30);
+const rowHeight = (tree) => (tree ? 32 : 38);
+const SIDE_MIN = 48;
+
+const EMOJI = /^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=\uFE0F)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))\uFE0F?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:\u200D\p{Extended_Pictographic}\uFE0F?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}\u200D])/u;
+
+const spaceAvatar = (name) => EMOJI.exec(name)?.[0] ?? ([...name][0]?.toUpperCase() ?? "?");
 
 export function gitTail(g, tree, name, t) {
   const raw = g.branch ?? "detached";
-  const same = (a) => a.toLowerCase() === name.toLowerCase();
+  const fullName = name.toLowerCase();
+  const emoji = EMOJI.exec(name)?.[0];
+  const bare = emoji ? name.slice(emoji.length).trim().toLowerCase() : fullName;
+  const same = (a) => [fullName, bare].includes(a.toLowerCase());
   const branch = same(raw) || raw === "master" || raw === "main" ? "" : raw;
   const repo = tree || same(g.name) ? "" : g.name;
   const label = [repo, branch].filter(Boolean).join(" · ");
-  return h_flex().flex_1().min_w(0).gap(5).justify_end().items_center().text_size(11.5).text_color(t.dim)
+  return h_flex().flex_auto().min_w(label ? SIDE_MIN : 0).gap(6).justify_end().items_center().text_size(12).text_color(t.dim)
     .when(Boolean(label), (el) => el.child(div().min_w(0).truncate().child(label)))
     .when(g.ahead > 0, (el) => el.child(div().flex_none().text_color(t.ansi2).child(`↑${g.ahead}`)))
     .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`↓${g.behind}`)));
@@ -32,8 +41,8 @@ function avatar(w, t) {
   const colors = shared("space.colors") ?? {};
   const color = colors[w.id] ?? "ansi6";
   const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
-  return h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center()
-    .text_size(10.5).font_bold().text_color("#ffffff").child([...w.name][0]?.toUpperCase() ?? "?");
+  return h_flex().size(24).flex_none().rounded(7).bg(fill).items_center().justify_center()
+    .text_size(12).font_bold().text_color("#ffffff").child(spaceAvatar(w.name));
 }
 
 function dropLine(drag, i, t) {
@@ -63,9 +72,11 @@ function withDrag(el, drag, w, i) {
     });
 }
 
-function spaceTail({ g, tree, w, open, summary, toggle }, t) {
+function spaceTail({ g, tree, w, open, summary, toggle, dirty }, t) {
+  const changes = spaceDirty(dirty, t);
   return h_flex().flex_1().min_w(0).gap(6).items_center()
     .child(g ? gitTail(g, tree, w.name, t) : div().flex_1())
+    .when(Boolean(changes), (el) => el.child(changes))
     .when(!open && Boolean(summary), (el) => el.child(statusDot(summary, t)))
     .child(chevron(`space-fold-${w.id}`, open, t, toggle));
 }
@@ -73,17 +84,17 @@ function spaceTail({ g, tree, w, open, summary, toggle }, t) {
 export function spaceRow(r, ctx) {
   const { w, i, tree } = r;
   const { t, drag, onMenu } = ctx;
-  const row = v_flex().relative().id(`space-${w.id}`).px(8).h(rowHeight(tree)).flex_none().justify_center().rounded(8)
+  const row = v_flex().relative().id(`space-${w.id}`).px(8).mt(tree ? 2 : 8).h(rowHeight(tree)).flex_none().justify_center().rounded(10)
     .when(w.active, (el) => el.bg(t.selected))
     .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
     .when(drag.pressed === i && drag.over !== i, (el) => el.opacity(0.5))
     .when(drag.pressed !== null && drag.over === i && drag.pressed !== i, (el) => el.child(dropLine(drag, i, t)))
     .on_mouse_down("right", () => onMenu(w));
   return withDrag(row, drag, w, i).child(
-    h_flex().gap(9).items_center()
-      .when(Boolean(tree), (el) => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).text_color(t.dim)))
+    h_flex().gap(10).items_center()
+      .when(Boolean(tree), (el) => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
       .when(!tree, (el) => el.child(avatar(w, t)))
-      .child(div().flex_shrink(0).max_w(150).truncate().text_color(t.foreground).child(w.name))
+      .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_size(14).font_semibold().text_color(t.foreground).child(w.name))
       .child(spaceTail(r, t)),
   );
 }
