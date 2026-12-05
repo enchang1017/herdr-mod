@@ -33,7 +33,8 @@ Team tabs, Jira or Open in IDE.
   | `Open in IDE` | focused folder: Rider (.NET) or VS Code · ⌘⇧E | `open-ide` |
 
 - Then Herdr's own picker: a heading per space (an 18px rounded badge in the
-  space's color with its first letter, then its name), its tabs with a status
+  space's color with its leading emoji, skin tones and flags included, or
+  else its first letter uppercased, then its name), its tabs with a status
   glyph (a spinning arc while working, `●` in the status color, `○` idle, `·`
   none), `needs you` / `finished` on blocked / done tabs, and the agents'
   program names plus `+N` for their team. Spaces with an agent running come
@@ -64,7 +65,7 @@ Team tabs, Jira or Open in IDE.
 
 ## Built from
 
-- A clone of Herdr's shipped `picker` mod (`cloned_from` picker 0.1.12).
+- A clone of Herdr's shipped `picker` mod (`cloned_from` picker 0.1.18).
   `main.js` is the picker with a `mod` row kind added; `extras.js` holds the
   `MOD_ENTRIES` table, its rows, its 32px row height and `goExtra()`.
 - Programs: `herdr-app status` (which windows are open), `hc machine ls --json`
