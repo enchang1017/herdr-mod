@@ -17,9 +17,12 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
 
 - Left sidebar, 308px on the `chrome` background: the shipped
   `workspace-chrome` header (46px), this mod, the `workspace-chrome` footer
-  (69px). To the right: `tabs` (42px), the active tab's panes (each with a 30px
-  `pane` header, radius 10, gap 8), a hidden 368px `files` / `changes` panel,
-  and `workspace-status` (28px).
+  (69px). To the right, the 0.1.19 sheet look: `sheet-tabs` (46px), a rounded
+  sheet holding the active tab's panes (each with a 32px `prompt-pane` header
+  that reads like the starship prompt and takes the running program's solid
+  background when it has one) and a hidden 368px bare `files` /
+  `changes` panel, 8px margins around it, no status row. The `agent-radar`
+  float peeks from the right edge.
 - Header (31px): `Spaces & Agents`, a `!` in `blocked` color when something
   failed (hover shows every error), then three 26px icon buttons: show or hide
   plain shells (`terminal` / `square` icon), the teammate accordion (`layers`,
@@ -155,19 +158,42 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
 
 ## Built from
 
-- Layout `layouts/spaces-agents.json` (cloned from `main` 0.1.12): `root` row
-  (background `canvas`, terminal padding 14/12, 1px `border` dividers, no
-  titlebar, traffic lights at 12,16):
+- Layout `layouts/spaces-agents.json` (cloned from `main` 0.1.20): `root` row
+  (background `chrome`, terminal padding 6/18, no titlebar, traffic lights at
+  12,16). `options` keeps `pane_gaps` (off/4/8/12, same `set` as `main`) and
+  `sidebar_button` (default `hide`, since this sidebar has no rail form):
   - `sidebar` column, 308px (min 44, max 480, not resizable, `chrome`):
     `brand` block `workspace-chrome` 46px (window drag), `sidebar-lists`
     column with `spaces` block `spaces-agents` (weight 1, min 90),
     `sidebar-footer` block `workspace-chrome` with `props: {footer: true}`
     69px.
-  - `work` column: `tabs` block 42px (window drag), `work-body` row (padding
-    8, gap 8) with `main` (active tab; pane header `pane` always shown, 30px,
-    top; `background`, 1px `border`, 1px `accent` focus, radius 10, gap 8,
-    `lone`) and `panel` column 368px (min 280, max 900, hidden) holding a
-    `stack` of `files` and `changes`; `status` block `workspace-status` 28px.
+  - `work` column: `tabs` block `sheet-tabs` 46px (window drag), `work-body`
+    row with `sheet-left-margin` (8px, hidden while the sidebar shows),
+    `sheet` row (`background`, corners 11 outside `chrome`, 1px `border`
+    divider) holding `main` (active tab; pane gap 1, `veil` 0.15, `lone`,
+    1px `accent` focus, header `prompt-pane` 32px with `program_background`)
+    and `panel` column 368px (min 280, max 900, hidden, padding 1/0) with a
+    `stack` of `files` and `changes` (`props: {bare: true}`), then
+    `sheet-right-margin` 8px; `floating` `agent-radar` (`props: {float:
+    true}`, right edge, start, peek 42). `work-bottom` 8px row.
+- `mods/prompt-pane` (pane header, `place: none`), a copy of the shipped
+  `sheet-pane` (icon, name, zoom chip, status mark, hover split/zoom/close
+  buttons, `programInk` under a solid program background) with the folder and
+  branch text replaced by the starship segments of `~/.config/starship.toml`:
+  - directory in bold `ansi6`, `truncate_to_repo` (repo name plus the path
+    inside it, last 4 parts; outside a repo, home-relative, `~` at home);
+  - `on`, `branch.svg` and the branch in bold `ansi5` (`HEAD` when detached);
+  - status flags in bold `ansi1` inside `[ ]`, starship order
+    `= $ ✘ » ! + ?` then `⇡` / `⇣` / `⇕`;
+  - `+added` bold `ansi2`, `-removed` bold `ansi1` (`git diff HEAD --numstat`);
+  - `folder.svg` and the home-relative path in `ansi6` at 0.7 opacity
+    (`custom.path`). No time segment.
+  - `git.js` runs one `sh` per folder (`rev-parse --show-toplevel`,
+    `rev-list --walk-reflogs --count refs/stash`, `status --porcelain=v2
+    --branch`, `diff HEAD --numstat`, no optional locks), cached per folder
+    for 3s and shared by every header. Each header polls every 3s while the
+    window is active, every 30s while not, and once 50ms after it loads. A
+    failed read keeps the last data and shows the error as the header tooltip.
 - `keys.json`: `global` `cmd-alt-t` -> `spaces-agents.reopen-tab`.
 - `mods/spaces-agents/icons/folder-git-2.svg` (Lucide, ISC, `LICENSE` next to
   it).
@@ -237,8 +263,8 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
     /usage`), `quota-view.js`, `inbox.js`, `accordion.js`
     (`hc connect` `doc.get`, then `layout.resize`), `util.js`.
 - Shipped mods used: `workspace-chrome` (also its `terminal`, `square`,
-  `layers`, `plus`, `chevron-*`, `branch`, `server`, `monitor` icons), `tabs`,
-  `pane`, `files`, `changes`, `workspace-status`, `menu` (space menu). Optional:
+  `layers`, `plus`, `chevron-*`, `branch`, `server`, `monitor` icons), `sheet-tabs`,
+  `files`, `changes`, `menu` (space menu), `agent-radar`. Optional:
   `change-radar` (session changes, Ship, CI chip).
 - Herdr functions: `agents`, `spaces`, `panes`, `terminals`, `machines`,
   `focused`, `layout`, `window`, `theme`, `props`, `settings`, `shared` /
