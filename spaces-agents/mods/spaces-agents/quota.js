@@ -2,6 +2,7 @@ import { appHome, exec, home } from "herdr";
 
 const RPC = () => `${appHome()}/mods/spaces-agents/quota-rpc.py`;
 const NOT_INSTALLED = 3;
+const EVERY_MS = { codex: 2 * 60000, grok: 2 * 60000, agy: 5 * 60000 };
 
 const AGY_GROUPS = [
   [/^gemini models$/i, "Gemini"],
@@ -39,12 +40,11 @@ export function parseCodex(result, now) {
 }
 
 export function parseGrok(result, now) {
-  const config = result?.config;
-  if (!config) return null;
-  const period = config.currentPeriod ?? {};
-  const used = slot(config.creditUsagePercent, seconds(period.end ?? config.billingPeriodEnd), now);
+  if (num(result?.usedPercent) === null) return null;
+  const resetsAt = num(result.resetsAtMs);
+  const used = slot(result.usedPercent, resetsAt === null ? null : resetsAt / 1000, now);
   const group = { name: "Grok", five: null, week: used };
-  return { updatedAt: now, groups: [group], plan: result.subscription_tier ?? null };
+  return { updatedAt: now, groups: [group], plan: result.plan ?? null };
 }
 
 function agyGroupName(group) {
@@ -99,11 +99,18 @@ export class ProviderQuota {
   constructor() {
     this.state = Object.fromEntries(PROVIDERS.map((n) => [n, { data: null, error: null }]));
     this.busy = new Set();
+    this.triedAt = {};
+  }
+
+  refreshDue(cx) {
+    const now = Date.now();
+    PROVIDERS.filter((name) => now - (this.triedAt[name] ?? 0) >= EVERY_MS[name]).forEach((name) => this.refresh(name, cx));
   }
 
   refresh(name, cx) {
     if (this.busy.has(name)) return;
     this.busy.add(name);
+    this.triedAt = { ...this.triedAt, [name]: Date.now() };
     cx.spawn(async (cx) => {
       const prev = this.state[name];
       try {

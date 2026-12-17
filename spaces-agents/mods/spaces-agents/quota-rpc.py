@@ -18,7 +18,7 @@ PROBES = {
         ["grok", "agent", "stdio"],
         [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {}}},
-            {"jsonrpc": "2.0", "id": 2, "method": "_x.ai/billing", "params": {}},
+            {"jsonrpc": "2.0", "id": 2, "method": "_x.ai/account/usage", "params": {}},
         ],
     ),
 }

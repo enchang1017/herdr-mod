@@ -202,7 +202,8 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
   (with `sessionId`, `label`) makes the same mod render the agent popup.
   - `main.js`: timers 250ms new spaces and git, 3s tick (foreground query every
     tick while the window is active, every 15s otherwise), 15s machines, 30s
-    quota and age repaint, 2 min Codex and Grok quota, 5 min Antigravity;
+    quota and age repaint, 2 min Codex and Grok quota, 5 min Antigravity
+    (overdue ones refresh as soon as the window is active again);
     commands `accordion` and `reopen-tab`. Keeps the unread-`done` set
     (terminal addresses) in memory and keeps the active space in view with a
     `ScrollHandle`.
@@ -259,7 +260,7 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
     `herdr-usage/sessions/`, and rereads once more when a change lands
     mid-read), `quota.js`
     (`quota-rpc.py codex|grok` JSON-RPC over stdio: `codex app-server`
-    `account/rateLimits/read`, `grok agent stdio` `_x.ai/billing`; `agy -p
+    `account/rateLimits/read`, `grok agent stdio` `_x.ai/account/usage`; `agy -p
     /usage`), `quota-view.js`, `inbox.js`, `accordion.js`
     (`hc connect` `doc.get`, then `layout.resize`), `util.js`.
 - Shipped mods used: `workspace-chrome` (also its `terminal`, `square`,
@@ -278,7 +279,8 @@ mod it was cloned from changes. Ships with the `spaces-agents` layout.
   `claude`, `find`, `shasum`, `rsync`, `kill`; the statusline tee uses `jq`.
 - `statusline/statusline-herdr-tee.sh` (optional, see `INSTALL.md`): Claude
   Code's statusline command; writes `~/.claude/herdr-usage/latest.json`
-  (`rate_limits`) and `sessions/<id>.json` (`context_window`, `model`,
+  (`rate_limits`, merged so an idle session cannot overwrite newer numbers:
+  the later reset wins, then the higher use) and `sessions/<id>.json` (`context_window`, `model`,
   `cost` `{usd, added, removed}` from the payload's `cost`, and `activity`
   `{tool, target}`: the last content block of the last 80 transcript lines
   when it is a `tool_use`, its file path, command, pattern, description,

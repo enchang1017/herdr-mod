@@ -7,7 +7,7 @@ import { ClaudeSessions } from "./claude.js";
 import { UsageTracker } from "./usage.js";
 import { AgentGit } from "./agent-git.js";
 import { publishAgents } from "./publish.js";
-import { PROVIDERS, ProviderQuota } from "./quota.js";
+import { ProviderQuota } from "./quota.js";
 import { QuotaView } from "./quota-view.js";
 import { Inbox } from "./inbox.js";
 import { Accordion, accordionOn } from "./accordion.js";
@@ -23,8 +23,6 @@ import { KEY, assignColors, roleName, isOpen, narrow, place, setOpen, showShells
 const TICK = 3000;
 const AWAY_TICKS = 5;
 const SETTLE_MS = 2000;
-const RPC_EVERY_MS = 2 * 60000;
-const AGY_EVERY_MS = 5 * 60000;
 const AGENT_GIT_MS = 10000;
 const AGENT_GIT_AWAY_TICKS = 6;
 
@@ -66,7 +64,7 @@ export default class SpacesAgents extends View {
     this.claude.watch(cx);
     this.usage.refresh(this.claude.sessionIds(), cx);
     this.usage.watch(() => this.claude.sessionIds(), cx);
-    for (const name of PROVIDERS) this.providers.refresh(name, cx);
+    this.providers.refreshDue(cx);
     this.inbox.start(cx);
     this.monitor.start(cx);
     this.listen(cx);
@@ -79,8 +77,7 @@ export default class SpacesAgents extends View {
       this.agentGitTicks += 1;
       if (awake() || this.agentGitTicks % AGENT_GIT_AWAY_TICKS === 1) this.refreshAgentGit(cx);
     });
-    cx.timer.every(RPC_EVERY_MS, (cx) => { if (awake()) { this.providers.refresh("codex", cx); this.providers.refresh("grok", cx); } });
-    cx.timer.every(AGY_EVERY_MS, (cx) => { if (awake()) this.providers.refresh("agy", cx); });
+    cx.timer.every(TICK, (cx) => { if (awake()) this.providers.refreshDue(cx); });
     cx.timer.every(250, (cx) => this.checkNew(cx));
     cx.timer.every(TICK, (cx) => this.tick(cx));
     cx.timer.every(30000, (cx) => { if (this.hasAgents && awake()) cx.notify(); });

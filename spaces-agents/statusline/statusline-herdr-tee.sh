@@ -6,13 +6,25 @@ talk_filter='[inputs | fromjson? | select((.type == "user" or .type == "assistan
 | ([$m[] | select(.type == "assistant") | .c[]? | select(.type == "text") | .text | gsub("^\\s+|\\s+$"; "") | select(length > 0)] | last) as $r
 | {prompt: (if $p then ($p | gsub("\\s+"; " ") | .[0:200]) else null end), reply: (if $r then ($r | split("\n") | map(gsub("^[#>*\\s-]+"; "") | select(length > 0)) | first // null | if . then .[0:200] else null end) else null end)}'
 activity_filter='[inputs | fromjson? | select(.type == "assistant") | .message.content[]? | select(.type == "tool_use" or .type == "text")] | last | select(.type == "tool_use") | {tool: .name, target: ((.input.file_path // .input.notebook_path // .input.path // .input.command // .input.pattern // .input.description // .input.url // .input.query // "") | tostring | .[0:120])}'
+limits_filter='def newest($a; $b):
+  if $a == null then $b elif $b == null then $a
+  else (($a.resets_at // 0) - ($b.resets_at // 0)) as $d
+  | if $d > 60 then $a elif $d < -60 then $b
+    elif ($a.used_percentage // 0) > ($b.used_percentage // 0) then $a else $b end end;
+def live: if . != null and (.resets_at // 0) > now then .used_percentage else null end;
+. as $in | ($prev.rate_limits // {}) as $old | ($in.rate_limits // {}) as $new
+| {five_hour: newest($old.five_hour; $new.five_hour), seven_day: newest($old.seven_day; $new.seven_day)} as $best
+| (all("five_hour", "seven_day"; . as $k | ($best[$k] | live) as $p | $p == null or $p == ($new[$k] | live))) as $fresh
+| {updated_at: (if $fresh then now else $prev.updated_at end), session_id: (if $fresh then $in.session_id else $prev.session_id end), rate_limits: ($new + $best)}'
 next_file="$out_dir/next-statusline"
 if [ -n "$payload" ] && command -v jq >/dev/null 2>&1; then
   mkdir -p "$out_dir/sessions" 2>/dev/null
   case "$payload" in
     *'"rate_limits"'*)
       tmp="$out_dir/.latest.$$"
-      printf '%s' "$payload" | jq -c '{updated_at: now, session_id, rate_limits}' > "$tmp" 2>/dev/null && mv -f "$tmp" "$out_dir/latest.json" || rm -f "$tmp"
+      prev=$(jq -c 'objects' "$out_dir/latest.json" 2>/dev/null)
+      [ -n "$prev" ] || prev='{}'
+      printf '%s' "$payload" | jq -c --argjson prev "$prev" "$limits_filter" > "$tmp" 2>/dev/null && mv -f "$tmp" "$out_dir/latest.json" || rm -f "$tmp"
       ;;
   esac
   sid=$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)

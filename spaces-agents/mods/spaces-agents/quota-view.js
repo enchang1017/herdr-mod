@@ -53,12 +53,17 @@ function saveOpen(open) {
   }
 }
 
-function claudeEntry(usage) {
+function claudeEntry(usage, now) {
   const data = usage.latest;
   if (!data) return { data: null, error: null, empty: "no data yet — open a Claude session" };
   const at = num(data.updated_at);
   const limits = data.rate_limits ?? {};
-  const slot = (l) => (l ? { pct: num(l.used_percentage), resetsAt: num(l.resets_at) } : null);
+  const slot = (l) => {
+    if (!l) return null;
+    const resetsAt = num(l.resets_at);
+    if (resetsAt !== null && resetsAt * 1000 <= now) return { pct: 0, resetsAt: null };
+    return { pct: num(l.used_percentage), resetsAt };
+  };
   return { data: { updatedAt: at === null ? null : at * 1000, groups: [{ name: "Claude", five: slot(limits.five_hour), week: slot(limits.seven_day) }] }, error: null };
 }
 
@@ -132,7 +137,7 @@ export class QuotaView {
   }
 
   render({ usage, providers }, t, now, extra = null) {
-    const entries = { claude: claudeEntry(usage), ...Object.fromEntries(PROVIDERS.slice(1).map((p) => [p.id, providers.get(p.id)])) };
+    const entries = { claude: claudeEntry(usage, now), ...Object.fromEntries(PROVIDERS.slice(1).map((p) => [p.id, providers.get(p.id)])) };
     const shown = PROVIDERS.filter((p) => p.id === "claude" || entries[p.id]?.data || entries[p.id]?.error);
     const header = h_flex().h(18).gap(8).items_center().text_size(10.5).text_color(t.dim)
       .child(div().w(LEFT_W).flex_none().child("Quota"))
