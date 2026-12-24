@@ -90,8 +90,11 @@ async function foregroundPid(address) {
 
 export async function terminalForPid(pid) {
   const local = terminals().filter((t) => t.state === "live" && t.address && !t.address.includes("/"));
-  const pids = await Promise.all(local.map(async (t) => [t.address, await foregroundPid(t.address)]));
-  return pids.find(([, found]) => found === pid)?.[0] ?? null;
+  // One hc process at a time: parallel spawns exhaust the app's open-file limit with many terminals.
+  for (const t of local) {
+    if (await foregroundPid(t.address) === pid) return t.address;
+  }
+  return null;
 }
 
 export async function focusLive(session) {
